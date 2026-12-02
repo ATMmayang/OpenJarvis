@@ -7,6 +7,7 @@ import re as _re
 import threading
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from openjarvis.agents.executor import _ensure_model_available
 from openjarvis.agents.manager import AgentManager
 from openjarvis.agents.tool_resolver import (
     BROWSER_SUB_TOOLS as _BROWSER_SUB_TOOLS,
@@ -903,10 +904,17 @@ async def _stream_managed_agent(
     # and only then the legacy engine._model attr. OllamaEngine takes the
     # model per-call and exposes no _model attr, so without the app_state
     # fallback this resolved to "" and Ollama 400'd on an empty model.
+    # A pinned model the engine no longer has falls back to a servable one
+    # instead of 404'ing on every message.
     model = (
         config.get("model")
         or getattr(app_state, "model", None)
         or getattr(engine, "_model", "")
+    )
+    model = _ensure_model_available(
+        engine,
+        model,
+        getattr(app_state, "model", "") or "",
     )
     system_prompt = config.get("system_prompt")
     temperature = config.get("temperature", 0.7)
