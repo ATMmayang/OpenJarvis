@@ -187,6 +187,53 @@ def test_tick_model_prefers_system_default_before_legacy_fallback() -> None:
     assert _resolve_tick_model({"model": "agent-model"}, system) == "agent-model"
 
 
+def test_tick_model_falls_back_when_pinned_model_is_not_installed() -> None:
+    from openjarvis.agents.executor import _resolve_tick_model
+
+    system = MagicMock(model="qwen3:0.6b")
+    engine = MagicMock()
+    engine.list_models.return_value = ["qwen3:0.6b"]
+
+    assert (
+        _resolve_tick_model({"model": "bigcode/starcoder2-15b"}, system, engine)
+        == "qwen3:0.6b"
+    )
+
+
+def test_tick_model_keeps_pinned_model_when_engine_cannot_list() -> None:
+    from openjarvis.agents.executor import _resolve_tick_model
+
+    system = MagicMock(model="qwen3:0.6b")
+    engine = MagicMock()
+    engine.list_models.side_effect = RuntimeError("offline")
+
+    assert (
+        _resolve_tick_model({"model": "remote:model"}, system, engine) == "remote:model"
+    )
+
+
+def test_tick_model_keeps_pinned_model_when_installed() -> None:
+    from openjarvis.agents.executor import _resolve_tick_model
+
+    system = MagicMock(model="qwen3:0.6b")
+    engine = MagicMock()
+    engine.list_models.return_value = ["qwen3:0.6b", "qwen3:8b"]
+
+    assert _resolve_tick_model({"model": "qwen3:8b"}, system, engine) == "qwen3:8b"
+
+
+def test_ensure_model_available_prefers_fallback_then_first_listed() -> None:
+    from openjarvis.agents.executor import _ensure_model_available
+
+    engine = MagicMock()
+    engine.list_models.return_value = ["tiny:1b", "qwen3:0.6b"]
+
+    assert _ensure_model_available(engine, "missing:15b", "qwen3:0.6b") == "qwen3:0.6b"
+    assert _ensure_model_available(engine, "missing:15b", "gone:70b") == "tiny:1b"
+    assert _ensure_model_available(engine, "", "qwen3:0.6b") == ""
+    assert _ensure_model_available(None, "missing:15b", "x") == "missing:15b"
+
+
 def test_managed_router_receives_every_actual_engine_model() -> None:
     from openjarvis.agents.executor import _available_tick_models
     from openjarvis.learning.routing.router import (

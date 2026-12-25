@@ -60,6 +60,18 @@ class NIMEngine(InferenceEngine):
             headers["Authorization"] = f"Bearer {self._api_key}"
         return headers
 
+    def _missing_cloud_key(self) -> bool:
+        """True when pointed at NVIDIA's hosted endpoint without an API key.
+
+        The hosted ``/v1/models`` catalog answers anonymously and lists models
+        the account cannot actually run, so an unauthenticated instance must
+        not advertise itself as a usable engine: that would route requests to
+        it and fail with a provider 404 instead of falling back to a local
+        engine. Self-hosted NIM deployments need no key and are unaffected.
+        """
+
+        return self._api_key is None and self._host == self._default_host
+
     def generate(
         self,
         messages: Sequence[Message],
@@ -238,6 +250,8 @@ class NIMEngine(InferenceEngine):
             ) from exc
 
     def list_models(self) -> List[str]:
+        if self._missing_cloud_key():
+            return []
         try:
             resp = self._client.get(
                 f"{self._api_prefix}/models",
@@ -255,6 +269,8 @@ class NIMEngine(InferenceEngine):
         return [m["id"] for m in data.get("data", [])]
 
     def health(self) -> bool:
+        if self._missing_cloud_key():
+            return False
         try:
             resp = self._client.get(
                 f"{self._api_prefix}/health/ready",

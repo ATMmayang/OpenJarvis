@@ -123,6 +123,32 @@ def test_generate_maps_connection_errors(respx_mock) -> None:
     engine.close()
 
 
+def test_hosted_endpoint_without_key_is_not_advertised(respx_mock, monkeypatch) -> None:
+    """NVIDIA's hosted catalog lists models an unauthenticated account cannot run."""
+    monkeypatch.delenv("NIM_API_KEY", raising=False)
+    monkeypatch.delenv("NIM_HOST", raising=False)
+    engine = NIMEngine()
+
+    assert engine.health() is False
+    assert engine.list_models() == []
+    assert not respx_mock.calls
+    engine.close()
+
+
+def test_hosted_endpoint_with_key_lists_models(respx_mock, monkeypatch) -> None:
+    monkeypatch.setenv("NIM_API_KEY", "secret-token")
+    monkeypatch.delenv("NIM_HOST", raising=False)
+    respx_mock.get("https://integrate.api.nvidia.com/v1/models").mock(
+        return_value=httpx.Response(
+            200, json={"data": [{"id": "meta/llama-3.1-8b-instruct"}]}
+        )
+    )
+    engine = NIMEngine()
+
+    assert engine.list_models() == ["meta/llama-3.1-8b-instruct"]
+    engine.close()
+
+
 def test_health_falls_back_to_models(respx_mock) -> None:
     respx_mock.get(f"{_HOST}/v1/health/ready").mock(return_value=httpx.Response(404))
     models = respx_mock.get(f"{_HOST}/v1/models").mock(

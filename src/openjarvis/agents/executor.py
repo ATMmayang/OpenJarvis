@@ -42,14 +42,52 @@ def _should_retry_empty_result(result: AgentResult) -> bool:
     return not (result.content or "").strip() and not result.tool_results
 
 
-def _resolve_tick_model(config: dict[str, Any], system: Any) -> str:
-    """Resolve a managed tick model without hiding the system default."""
+def _ensure_model_available(engine: Any, model: str, fallback: str = "") -> str:
+    """Return ``model`` when the engine serves it, else a servable fallback.
 
-    return (
+    Agents pin a model in their config, but the engine may not have it (the
+    model was deleted, or the app now points at another engine). Running with
+    the pinned model then fails every turn with a 404, so swap in a model the
+    engine lists, preferring ``fallback`` (the server default).
+    """
+
+    if engine is None or not model:
+        return model
+    # ``_available_tick_models`` returns the resolved model as a singleton when
+    # discovery fails, so an unreachable engine keeps the requested model.
+    available = _available_tick_models(engine, model)
+    if model in available:
+        return model
+    replacement = fallback if fallback in available else available[0]
+    logger.warning(
+        "Model %r is not installed on the active engine; using %r instead",
+        model,
+        replacement,
+    )
+    return replacement
+
+
+def _resolve_tick_model(
+    config: dict[str, Any],
+    system: Any,
+    engine: Any = None,
+) -> str:
+    """Resolve a managed tick model without hiding the system default.
+
+    A pinned model the engine no longer has (the model was deleted, or the
+    engine was swapped) falls back to one it can serve instead of failing
+    every tick with a 404 from the engine.
+    """
+
+    configured = (
         config.get("model")
         or (getattr(system, "model", "") if system is not None else "")
         or _AGENT_TICK_DEFAULT_MODEL
     )
+    if not config.get("model"):
+        return configured
+    fallback = getattr(system, "model", "") if system is not None else ""
+    return _ensure_model_available(engine, configured, fallback)
 
 
 def _available_tick_models(engine: Any, resolved_model: str) -> list[str]:
@@ -383,7 +421,7 @@ class AgentExecutor:
         engine = self._system.engine if self._system else None
         if engine is None:
             raise FatalError("No engine available in JarvisSystem")
-        model = _resolve_tick_model(config, self._system)
+        model = _resolve_tick_model(config, self._system, engine)
         if not model:
             raise FatalError("No model configured for agent")
 
